@@ -1,19 +1,35 @@
 name: CI
 
-# PR-only CI: branch protection requires these checks, so the pull_request run
-# tests the exact tree that lands on main — no post-merge run needed.
+# PRs are the merge gate: branch protection requires these checks, so the
+# pull_request run tests the exact tree that lands on main. The push-to-main
+# run is NOT a gate — it exists only to refresh the shared build cache that PR
+# runs restore from (Swatinem/rust-cache saves on main, PRs read-only), keeping
+# that cache fresh and under GitHub's 10 GB/repo cap so PRs start warm.
 #
 # PRs that change only inert files (docs, .gitignore, LICENSE) skip the Rust
 # jobs via the `changes` gate: a job skipped by `if:` reports Success, so the
 # required checks stay green and auto-merge still lands. (A workflow-level
 # `paths` filter would leave them pending forever.)
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  # Supersede in-progress runs for the same ref: a new push to a PR (or to main)
+  # cancels the stale run instead of running both — saves runner minutes and
+  # stops two runs racing to write the same cache key.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Dev/test profiles default to full debuginfo, which dominates compile time
+  # and balloons the cache. Line tables keep usable panic backtraces at a
+  # fraction of the size.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   changes:
@@ -34,6 +50,12 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
+          # Push to main always builds: the run exists to refresh the shared
+          # cache PRs restore from, so it is never gated on changed files.
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "code=true" | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate -q '.[].filename') || files=""
           echo "Changed files:"
           printf '%s\n' "$files"
@@ -77,6 +99,11 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main writes the cache; PRs restore read-only. Keeps total usage
+          # to one set (~3 GB) under GitHub's 10 GB/repo cap so it never evicts,
+          # and every PR starts from a warm, freshly-rebuilt base.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --all-targets --all-features
 
   test:
@@ -97,4 +124,6 @@ jobs:
           sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --all-features
