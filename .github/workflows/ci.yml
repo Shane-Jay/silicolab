@@ -3,9 +3,10 @@ name: CI
 # PR-only CI: branch protection requires these checks, so the pull_request run
 # tests the exact tree that lands on main — no post-merge run needed.
 #
-# Doc-only PRs (*.md, .rules) skip the Rust jobs via the `changes` gate: a job
-# skipped by `if:` reports Success, so required checks stay green and auto-merge
-# still lands. (A workflow-level `paths` filter would leave them pending forever.)
+# PRs that change only inert files (docs, .gitignore, LICENSE) skip the Rust
+# jobs via the `changes` gate: a job skipped by `if:` reports Success, so the
+# required checks stay green and auto-merge still lands. (A workflow-level
+# `paths` filter would leave them pending forever.)
 on:
   pull_request:
     branches: [main]
@@ -18,18 +19,36 @@ jobs:
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          # `code` is true when any changed file is not pure docs.
-          filters: |
-            code:
-              - '**'
-              - '!**/*.md'
-              - '!.rules'
+      # Run the Rust jobs unless every changed file is inert. The previous
+      # dorny/paths-filter "match all except docs" idiom silently matched
+      # everything (a leading `**` OR's the whole filter to true), so list the
+      # PR's files and grep for any non-inert file instead.
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate -q '.[].filename') || files=""
+          echo "Changed files:"
+          printf '%s\n' "$files"
+          # Inert files cannot affect cargo fmt/clippy/test: markdown anywhere,
+          # plus the root .rules, .gitignore, and LICENSE files. A PR touching
+          # only these skips the Rust jobs; anything else (incl. Cargo.*,
+          # build.rs, and the workflows) runs the full suite. Fail safe to
+          # running when the file list could not be retrieved.
+          inert='(\.md$|^\.rules$|^\.gitignore$|^LICENSE(-[A-Za-z0-9]+)?$)'
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qvE "$inert"; then
+            code=true
+          else
+            code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   fmt:
     name: Format
