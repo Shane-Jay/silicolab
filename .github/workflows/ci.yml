@@ -1,8 +1,11 @@
 name: CI
 
-# PR-only CI: branch protection requires these checks and an up-to-date
-# branch, so the pull_request run always tests the exact tree that lands on
-# main — no duplicate post-merge run needed.
+# PR-only CI: branch protection requires these checks, so the pull_request run
+# tests the exact tree that lands on main — no post-merge run needed.
+#
+# Doc-only PRs (*.md, .rules) skip the Rust jobs via the `changes` gate: a job
+# skipped by `if:` reports Success, so required checks stay green and auto-merge
+# still lands. (A workflow-level `paths` filter would leave them pending forever.)
 on:
   pull_request:
     branches: [main]
@@ -12,8 +15,26 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          # `code` is true when any changed file is not pure docs.
+          filters: |
+            code:
+              - '**'
+              - '!**/*.md'
+              - '!.rules'
+
   fmt:
     name: Format
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -24,6 +45,8 @@ jobs:
 
   clippy:
     name: Clippy
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -39,6 +62,8 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
