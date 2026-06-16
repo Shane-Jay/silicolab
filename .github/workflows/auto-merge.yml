@@ -12,7 +12,18 @@ jobs:
   auto-merge:
     runs-on: ubuntu-latest
     steps:
+      # Merge with a GitHub App token, NOT the default GITHUB_TOKEN. GitHub's
+      # recursion guard suppresses workflow runs from events driven by
+      # GITHUB_TOKEN, so a merge commit it pushes to main does NOT trigger the
+      # CI `push: [main]` run that rebuilds the shared Rust cache — leaving every
+      # PR to build cold. A push authored by an App token counts as a real
+      # event and fires that refresh run. (Do not revert this to github.token.)
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
       - run: gh pr merge --auto --squash "$PR_URL"
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
