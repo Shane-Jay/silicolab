@@ -25,7 +25,7 @@ MASTER = ICON / "master-dark.svg"
 
 # Squircle knobs — tune to match native Dock icons on macOS 27 (spec §6/§10).
 SQ_N = 5.0      # superellipse exponent (~5 ~ Apple corner)
-SQ_FILL = 1.0   # fraction of the canvas the shape spans
+SQ_FILL = 0.82  # fraction of the canvas the shape spans; leaves native-style padding
 BASE = 1024     # master raster size; all targets downscale from here
 
 
