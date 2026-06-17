@@ -24,9 +24,16 @@ ICON = ROOT / "assets" / "icon"
 MASTER = ICON / "master-dark.svg"
 
 # Squircle knobs — tune to match native Dock icons on macOS 27 (spec §6/§10).
-SQ_N = 5.0      # superellipse exponent (~5 ~ Apple corner)
-SQ_FILL = 0.82  # fraction of the canvas the shape spans; leaves native-style padding
-BASE = 1024     # master raster size; all targets downscale from here
+SQ_N = 5.0       # superellipse exponent (~5 ~ Apple corner)
+BASE = 1024      # master raster size; all targets downscale from here
+
+# Per-platform canvas fill (fraction the shape spans). macOS Dock icons sit in a
+# padded squircle grid, so the glyph must leave native-style padding or it reads
+# oversized next to its neighbors. Windows/Linux/in-app icons have no such grid
+# and look undersized when padded, so they fill the canvas edge to edge. Keep
+# these split — collapsing them to one value is what made the Windows icon shrink.
+SQ_FILL_MAC = 0.82   # macOS .icns: native-style padding
+SQ_FILL_FULL = 1.0   # Windows .ico, Linux hicolor, runtime window icon: full bleed
 
 
 def rasterize_svg(svg: Path, size: int) -> Image.Image:
@@ -63,9 +70,10 @@ def squircle_mask(size: int, n: float, fill: float, ss: int = 4) -> Image.Image:
     return Image.fromarray(inside, "L").resize((size, size), Image.LANCZOS)
 
 
-def masked_master() -> Image.Image:
+def masked_master(fill: float) -> Image.Image:
+    """Master art clipped to a squircle spanning `fill` of the canvas."""
     art = rasterize_svg(MASTER, BASE)
-    mask = squircle_mask(BASE, SQ_N, SQ_FILL)
+    mask = squircle_mask(BASE, SQ_N, fill)
     r, g, b, a = art.split()
     combined = np.minimum(np.asarray(a), np.asarray(mask)).astype(np.uint8)
     return Image.merge("RGBA", (r, g, b, Image.fromarray(combined, "L")))
@@ -74,9 +82,11 @@ def masked_master() -> Image.Image:
 def main() -> None:
     if not MASTER.exists():
         sys.exit(f"error: {MASTER} missing (run Task 1 first)")
-    master = masked_master()
+    # Two masters: padded for the macOS Dock grid, full-bleed for everyone else.
+    mac = masked_master(SQ_FILL_MAC)
+    full = masked_master(SQ_FILL_FULL)
 
-    def at(px: int) -> Image.Image:
+    def at(master: Image.Image, px: int) -> Image.Image:
         return master.resize((px, px), Image.LANCZOS)
 
     print("==> macOS .icns")
@@ -89,26 +99,26 @@ def main() -> None:
             (128, "128x128"), (256, "128x128@2x"), (256, "256x256"),
             (512, "256x256@2x"), (512, "512x512"), (1024, "512x512@2x"),
         ]:
-            at(px).save(iconset / f"icon_{label}.png")
+            at(mac, px).save(iconset / f"icon_{label}.png")
         subprocess.run(
             ["iconutil", "-c", "icns", str(iconset), "-o", str(ICON / "AppIcon.icns")],
             check=True,
         )
 
     print("==> Windows .ico")
-    at(256).save(
+    at(full, 256).save(
         ICON / "silicolab.ico",
         sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (256, 256)],
     )
 
     print("==> runtime window icon")
-    at(256).save(ICON / "window-256.png")
+    at(full, 256).save(ICON / "window-256.png")
 
     print("==> Linux hicolor")
     for px in (16, 22, 24, 32, 48, 64, 128, 256):
         out = ICON / "hicolor" / f"{px}x{px}" / "apps"
         out.mkdir(parents=True, exist_ok=True)
-        at(px).save(out / "silicolab.png")
+        at(full, px).save(out / "silicolab.png")
 
     print("done.")
 
