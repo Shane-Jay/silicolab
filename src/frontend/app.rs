@@ -140,12 +140,20 @@ fn window_viewport() -> egui::ViewportBuilder {
 }
 
 /// Decode the embedded 256² window icon into egui's `IconData` (straight RGBA).
-/// Used by `window_viewport` for the title-bar/taskbar icon. Panics only if the
-/// committed asset is corrupt, which a unit test guards against.
+/// Used by `window_viewport` for the title-bar/taskbar/Dock icon. Panics only if
+/// the committed asset is corrupt, which a unit test guards against.
+///
+/// macOS shows this runtime icon in the Dock — eframe's `setApplicationIconImage`
+/// overrides even a bundled `.icns` — so use the padded squircle there to sit
+/// correctly in the native Dock grid. Windows/Linux taskbars have no such grid and
+/// want the full-bleed icon. Both assets are 256² (see `scripts/gen-icons.py`).
 fn app_icon() -> egui::IconData {
-    let bytes = include_bytes!("../../assets/icon/window-256.png");
+    #[cfg(target_os = "macos")]
+    let bytes: &[u8] = include_bytes!("../../assets/icon/window-256-mac.png");
+    #[cfg(not(target_os = "macos"))]
+    let bytes: &[u8] = include_bytes!("../../assets/icon/window-256.png");
     let image = image::load_from_memory(bytes)
-        .expect("decode embedded window-256.png")
+        .expect("decode embedded window icon")
         .to_rgba8();
     let (width, height) = image.dimensions();
     egui::IconData {

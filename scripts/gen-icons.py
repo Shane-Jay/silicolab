@@ -113,6 +113,11 @@ def main() -> None:
 
     print("==> runtime window icon")
     at(full, 256).save(ICON / "window-256.png")
+    # macOS shows the *runtime* window icon in the Dock: eframe calls
+    # setApplicationIconImage at launch, which overrides even a bundled .icns. So
+    # the macOS runtime icon needs the same padded squircle as the .icns or it
+    # reads oversized next to native Dock icons. `app_icon()` picks this on macOS.
+    at(mac, 256).save(ICON / "window-256-mac.png")
 
     print("==> Linux hicolor")
     for px in (16, 22, 24, 32, 48, 64, 128, 256):
