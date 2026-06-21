@@ -129,9 +129,55 @@ jobs:
           name: ${{ matrix.target }}
           path: ${{ env.ASSET }}
 
+  # The headless compute worker, built as a self-contained static
+  # x86_64-unknown-linux-musl binary (its own crate, no GUI deps, no C
+  # toolchain). It is a small standalone asset — not part of the GUI tarball the
+  # updater consumes — that the app deploys to a remote host on first use,
+  # pinned to the exact release tag and verified against the published checksum.
+  worker:
+    name: Build worker (x86_64-unknown-linux-musl)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install musl tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: worker-musl
+
+      - name: Build worker
+        run: cargo build --release -p silicolab-compute --target x86_64-unknown-linux-musl
+
+      - name: Package worker + checksum
+        shell: bash
+        run: |
+          # Version-less, arch-qualified name: the release tag already pins the
+          # version, and the deploy code resolves the asset by this exact name on
+          # the tag's release. The .sha256 is verified before install.
+          ASSET="silicolab-compute-x86_64-unknown-linux-musl"
+          mkdir -p dist
+          cp "target/x86_64-unknown-linux-musl/release/silicolab-compute" "dist/$ASSET"
+          ( cd dist && sha256sum "$ASSET" > "$ASSET.sha256" )
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: worker-musl
+          path: |
+            dist/silicolab-compute-x86_64-unknown-linux-musl
+            dist/silicolab-compute-x86_64-unknown-linux-musl.sha256
+
   release:
     name: Create release
-    needs: build
+    needs: [build, worker]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v6

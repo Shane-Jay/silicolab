@@ -106,6 +106,35 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --all-features
 
+  # Guard the worker's "self-contained static musl, pure Rust" invariant cheaply:
+  # a dependency-graph query, no compilation. The actual musl build runs only at
+  # release time (release.yml), since a per-PR cross-build of the whole numeric
+  # stack is slow and largely redundant — the common regression (a C dependency
+  # sneaking in) is exactly what this assertion catches.
+  worker-no-c-deps:
+    name: Worker has no C deps
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      # Scope the tree to the musl target (so host-only pure-Rust bindings like
+      # windows-sys are excluded) and to the worker's own subgraph (its
+      # compute-core dep has networking off, so the TLS stack — and the `cc`/`ring`
+      # it pulls — is absent). `cc` is the canonical native-build signal; keying on
+      # it plus the TLS C crates flags a regression here rather than at musl link.
+      - name: Assert the worker pulls no C-toolchain / native build dependency
+        run: |
+          TREE=$(cargo tree -p silicolab-compute --target x86_64-unknown-linux-musl -e normal,build --prefix none | sort -u)
+          echo "$TREE"
+          if echo "$TREE" | grep -qiE '^(cc|ring|aws-lc-rs|aws-lc-sys|openssl-sys) '; then
+            echo "::error::silicolab-compute pulls a C-toolchain / native build dependency; keep it pure Rust"
+            exit 1
+          fi
+
   test:
     name: Test (${{ matrix.os }})
     needs: changes
