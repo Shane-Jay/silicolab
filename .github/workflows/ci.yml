@@ -104,7 +104,7 @@ jobs:
           # to one set (~3 GB) under GitHub's 10 GB/repo cap so it never evicts,
           # and every PR starts from a warm, freshly-rebuilt base.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --all-targets --all-features
+      - run: cargo clippy --workspace --all-targets --all-features
 
   test:
     name: Test (${{ matrix.os }})
@@ -126,4 +126,4 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --all-features
+      - run: cargo test --workspace --all-features
