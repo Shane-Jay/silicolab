@@ -13,8 +13,9 @@ target/
 
 # MSVC Windows builds of rustc generate these, which store debugging information
 *.pdb
-# ...but molecular-structure PDB test fixtures are source and must be tracked.
-!src/**/fixtures/*.pdb
+# ...but molecular-structure PDB test fixtures are source and must be tracked,
+# in any crate (e.g. compute-core/src/md/fixtures, not just the app's src/).
+!**/fixtures/*.pdb
 
 # Used by macOS' file system to track custom attributes of containing folder
 .DS_Store
