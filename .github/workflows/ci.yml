@@ -7,9 +7,10 @@ name: CI
 # that cache fresh and under GitHub's 10 GB/repo cap so PRs start warm.
 #
 # PRs that change only inert files (docs, .gitignore, LICENSE) skip the Rust
-# jobs via the `changes` gate: a job skipped by `if:` reports Success, so the
-# required checks stay green and auto-merge still lands. (A workflow-level
-# `paths` filter would leave them pending forever.)
+# jobs via the `changes` gate. Branch protection requires only the aggregate
+# `CI complete` job (defined last), not the individual jobs, so jobs skipped on
+# a docs-only PR keep the required check green and auto-merge still lands. (A
+# workflow-level `paths` filter would instead leave it pending forever.)
 on:
   push:
     branches: [main]
@@ -156,3 +157,29 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --workspace --all-features
+
+  # The single required status check. The branch ruleset requires only this
+  # context, decoupling the merge gate from the job matrix: the Rust jobs are
+  # skipped wholesale on docs-only PRs (no runners spun up), yet this gate still
+  # reports, so the required check stays satisfied and auto-merge lands. It fails
+  # only when an upstream job actually failed or was cancelled — a skipped job is
+  # not a failure — so adding or removing a test-matrix OS never needs a ruleset
+  # edit.
+  #
+  # This replaces requiring the matrix names directly: a *matrix* job skipped by
+  # job-level `if:` does not expand, so GitHub reports one check literally named
+  # `Test (${{ matrix.os }})` while the per-OS `Test (<os>)` contexts never
+  # report — which silently blocks docs-only PRs despite an approving review.
+  ci:
+    name: CI complete
+    if: always()
+    needs: [changes, fmt, clippy, worker-no-c-deps, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every upstream job to have succeeded or been skipped
+        run: |
+          if ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}; then
+            echo "::error::an upstream CI job failed or was cancelled"
+            exit 1
+          fi
+          echo "All upstream jobs succeeded or were skipped."
