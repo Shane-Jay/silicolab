@@ -7,3 +7,4 @@ pub mod packing;
 pub mod qm;
 pub mod reticular;
 pub mod sketch_to_structure;
+pub mod uma;

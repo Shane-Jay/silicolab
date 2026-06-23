@@ -30,6 +30,7 @@ impl EngineId {
     pub const HARTREE: Self = Self("hartree");
     pub const GROMACS: Self = Self("gromacs");
     pub const DOCKING: Self = Self("docking");
+    pub const UMA: Self = Self("uma");
 
     pub fn as_str(self) -> &'static str {
         self.0
@@ -104,13 +105,22 @@ struct EngineSpec {
     version_arg: Option<&'static str>,
 }
 
-const ENGINE_SPECS: &[EngineSpec] = &[EngineSpec {
-    id: EngineId::GROMACS,
-    name: "GROMACS",
-    description: "Molecular dynamics and minimization (gmx).",
-    candidate_executables: &["gmx", "gmx_mpi", "gmx_d"],
-    version_arg: Some("--version"),
-}];
+const ENGINE_SPECS: &[EngineSpec] = &[
+    EngineSpec {
+        id: EngineId::GROMACS,
+        name: "GROMACS",
+        description: "Molecular dynamics and minimization (gmx).",
+        candidate_executables: &["gmx", "gmx_mpi", "gmx_d"],
+        version_arg: Some("--version"),
+    },
+    EngineSpec {
+        id: EngineId::UMA,
+        name: "FairChem UMA",
+        description: "Universal MLIP single-point energy/forces and ASE relaxation (uma-predict).",
+        candidate_executables: &["uma-predict"],
+        version_arg: Some("--version"),
+    },
+];
 
 /// Snapshot of detected engines. Re-run [`EngineRegistry::probe`] to refresh
 /// availability (for example, after the user edits an override).
@@ -269,6 +279,40 @@ pub fn detect_local_gromacs() -> Option<EngineLaunch> {
             let launch = EngineLaunch::native(*candidate);
             gromacs_responds(&launch).then_some(launch)
         })
+}
+
+/// `uma-predict` launcher names to try, in priority order. The pip-installed
+/// console script `uma-predict` is the canonical entry point. The worker calls
+/// [`detect_local_uma`] after the host prelude has activated the Python env, so a
+/// bare `uma-predict` resolves the way the interactive shell would.
+pub const UMA_PREDICT_CANDIDATES: &[&str] = &["uma-predict"];
+
+/// Best-effort auto-detection of a local `uma-predict` launch via PATH. Returns
+/// `None` when none responds. Mirrors [`detect_local_gromacs`]; the UMA engine is
+/// external (a Python subprocess), so availability depends on the user's install.
+pub fn detect_local_uma() -> Option<EngineLaunch> {
+    UMA_PREDICT_CANDIDATES.iter().find_map(|candidate| {
+        let launch = EngineLaunch::native(*candidate);
+        uma_predict_responds(&launch).then_some(launch)
+    })
+}
+
+/// Whether `<launch> --version` actually runs uma-predict: exits cleanly and
+/// identifies itself. The identity check rejects a missing binary whose error
+/// text might otherwise look like output.
+fn uma_predict_responds(launch: &EngineLaunch) -> bool {
+    let config = launch.to_process_config(
+        std::env::temp_dir(),
+        ["--version".to_string()],
+        Some(Duration::from_secs(20)),
+    );
+    match process::run(config) {
+        Ok(result) => {
+            result.success()
+                && format!("{}{}", result.stdout, result.stderr).contains("uma-predict")
+        }
+        Err(_) => false,
+    }
 }
 
 /// Whether `<launch> --version` actually runs GROMACS: exits cleanly and
