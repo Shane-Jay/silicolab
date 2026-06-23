@@ -129,7 +129,18 @@ pub fn run_uma(
                 .relaxed_path
                 .as_deref()
                 .map(PathBuf::from)
-                .unwrap_or(relaxed_path);
+                .unwrap_or_else(|| relaxed_path.clone());
+            // A "status: ok" outcome that nonetheless lacks the relaxed file is a
+            // tool-contract break; surface the root cause instead of a bare read
+            // error. (GROMACS likewise never assumes its output file exists.)
+            if !path.exists() {
+                bail!(
+                    "uma-predict reported success but did not write the relaxed \
+                     structure at {} (converged = {})",
+                    path.display(),
+                    parsed.converged
+                );
+            }
             Some(load_relaxed_structure(&path, &request.structure)?)
         }
         UmaKind::SinglePoint => None,
@@ -139,7 +150,12 @@ pub fn run_uma(
     Ok(UmaOutcome {
         energy_ev: parsed.energy_ev,
         forces_ev_per_angstrom: parsed.forces,
-        converged: parsed.converged,
+        // A single point is trivially converged; only a relaxation can fail to.
+        // Don't depend on the tool emitting `converged` for energy runs.
+        converged: match request.kind {
+            UmaKind::SinglePoint => true,
+            UmaKind::Relax => parsed.converged,
+        },
         optimized_structure,
         summary,
     })

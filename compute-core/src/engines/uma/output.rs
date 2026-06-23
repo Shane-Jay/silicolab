@@ -85,6 +85,8 @@ pub(crate) fn load_relaxed_structure(path: &Path, original: &Structure) -> Resul
     Ok(updated)
 }
 
+// Kept behaviorally in sync with `engines::gromacs::output::graft_topology`; if
+// one gains residue/secondary-structure handling, update the other.
 fn graft_uma_topology(updated: &mut Structure, original: &Structure) {
     if updated.atoms.len() == original.atoms.len() {
         for (new_atom, old_atom) in updated.atoms.iter_mut().zip(original.atoms.iter()) {

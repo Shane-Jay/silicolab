@@ -285,7 +285,7 @@ pub fn detect_local_gromacs() -> Option<EngineLaunch> {
 /// console script `uma-predict` is the canonical entry point. The worker calls
 /// [`detect_local_uma`] after the host prelude has activated the Python env, so a
 /// bare `uma-predict` resolves the way the interactive shell would.
-pub const UMA_PREDICT_CANDIDATES: &[&str] = &["uma-predict"];
+const UMA_PREDICT_CANDIDATES: &[&str] = &["uma-predict"];
 
 /// Best-effort auto-detection of a local `uma-predict` launch via PATH. Returns
 /// `None` when none responds. Mirrors [`detect_local_gromacs`]; the UMA engine is
