@@ -29,6 +29,24 @@ use super::types::{UmaKind, UmaOutcome, UmaRequest, UmaTask};
 /// long relaxation on a large system.
 const UMA_TIMEOUT: Duration = Duration::from_secs(1800);
 
+/// A scratch directory removed when the job ends — on success, on any `?`/`bail!`,
+/// and on cancel — via its `Drop`. Mirrors the cleanup the wire subprocess
+/// executor performs for its run dir, so batch UMA jobs don't leak `input.*` /
+/// `outcome.json` / `relaxed.*` under the temp dir.
+struct WorkDir(PathBuf);
+
+impl WorkDir {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Run one UMA calculation via the external `uma-predict` tool described by
 /// `launch`. `report` receives coarse stage strings. `cancel` is honored before
 /// the spawn and, in-flight, by [`process::spawn_with_cancel`]'s cancel thread.
@@ -50,14 +68,15 @@ pub fn run_uma(
         bail!("cancelled before uma-predict started");
     }
 
-    let work_dir = unique_work_dir();
-    std::fs::create_dir_all(&work_dir)
-        .with_context(|| format!("failed to create working directory {}", work_dir.display()))?;
+    let work_dir = WorkDir(unique_work_dir());
+    let dir = work_dir.path();
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("failed to create working directory {}", dir.display()))?;
 
     report("writing structure");
-    let input_path = write_uma_input(&request.structure, &work_dir)?;
-    let outcome_path = work_dir.join("outcome.json");
-    let relaxed_path = work_dir.join(format!(
+    let input_path = write_uma_input(&request.structure, dir)?;
+    let outcome_path = dir.join("outcome.json");
+    let relaxed_path = dir.join(format!(
         "relaxed.{}",
         uma_input_format(&request.structure).extension()
     ));
@@ -78,7 +97,7 @@ pub fn run_uma(
         UmaKind::Relax => "running uma relaxation",
     });
 
-    let config = launch.to_process_config(&work_dir, args, Some(UMA_TIMEOUT));
+    let config = launch.to_process_config(dir, args, Some(UMA_TIMEOUT));
     let handle = process::spawn_with_cancel(config, Arc::clone(&cancel))?;
     let result = handle.join()?;
 

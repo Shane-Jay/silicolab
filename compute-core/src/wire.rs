@@ -22,9 +22,11 @@ use crate::engines::docking::{DockingInput, DockingOutcome, DockingRequest};
 use crate::engines::gromacs::GromacsProgress;
 use crate::engines::qm::{QmJob, QmOutcome};
 use crate::engines::remote::launcher::{self, Liveness, RemoteExecution};
+use crate::engines::uma::{UmaKind, UmaOutcome, UmaRequest};
 use crate::workflows::docking::{DockingProgress, run_docking_calculation};
 use crate::workflows::gromacs::{GromacsJob, GromacsOutcome, run_gromacs_calculation};
 use crate::workflows::qm::{QmCalculationProgress, run_qm_calculation};
+use crate::workflows::uma::{UmaCalculationProgress, run_uma_calculation};
 
 /// A complete engine job, independent of where it runs. `cores` travels with the
 /// request so an in-process pool, a subprocess, and a remote worker all size the
@@ -61,6 +63,7 @@ pub enum Engine {
     Qm(QmJob),
     Docking(DockingRequest),
     Gromacs(GromacsJob),
+    Uma(UmaRequest),
 }
 
 /// The typed result of an [`EngineRequest`], discriminated to match [`Engine`].
@@ -73,6 +76,7 @@ pub enum EngineOutcome {
     Qm(QmOutcome),
     Docking(DockingOutcome),
     Gromacs(GromacsOutcome),
+    Uma(UmaOutcome),
 }
 
 /// Where a job runs.
@@ -355,7 +359,35 @@ fn validate_request(request: &EngineRequest) -> Result<()> {
         Engine::Qm(job) => validate_qm_job(job),
         Engine::Docking(docking) => validate_docking_request(docking),
         Engine::Gromacs(job) => validate_gromacs_job(job),
+        Engine::Uma(request) => validate_uma_request(request),
     }
+}
+
+fn validate_uma_request(request: &UmaRequest) -> Result<()> {
+    let structure = &request.structure;
+    if structure.atoms.is_empty() {
+        bail!("the UMA request structure has no atoms");
+    }
+    if let Some((index, _)) = structure
+        .atoms
+        .iter()
+        .enumerate()
+        .find(|(_, atom)| !atom.position.coords.iter().all(|c| c.is_finite()))
+    {
+        bail!("atom {index} has a non-finite coordinate");
+    }
+    // A relaxation needs a usable force tolerance and a non-zero step cap: a
+    // non-positive/non-finite fmax never converges, and zero steps is a silent
+    // no-op that returns the input geometry.
+    if matches!(request.kind, UmaKind::Relax) {
+        if !(request.fmax.is_finite() && request.fmax > 0.0) {
+            bail!("UMA relaxation needs a positive, finite fmax");
+        }
+        if request.max_steps == 0 {
+            bail!("UMA relaxation needs a positive step cap (max_steps > 0)");
+        }
+    }
+    Ok(())
 }
 
 fn validate_gromacs_job(job: &GromacsJob) -> Result<()> {
@@ -488,6 +520,16 @@ fn run_request(
                 })
             })?;
             Ok(EngineOutcome::Gromacs(outcome))
+        }
+        Engine::Uma(request) => {
+            // UMA runs the external `uma-predict` tool; parallelism lives inside
+            // that process (and on the GPU), so the requested core count does not
+            // size a thread pool here, mirroring the GROMACS and docking arms.
+            let result =
+                run_uma_calculation(request, cancel, |UmaCalculationProgress { stage }| {
+                    progress(stage)
+                })?;
+            Ok(EngineOutcome::Uma(result.outcome))
         }
     }
 }
@@ -1069,5 +1111,74 @@ mod tests {
             max_duration: Duration::from_secs(60),
         })));
         assert!(validate_request(&request).is_err());
+    }
+
+    #[test]
+    fn validate_uma_rejects_an_empty_structure() {
+        use crate::engines::uma::{UmaRequest, UmaTask};
+        let request = EngineRequest::new(Engine::Uma(UmaRequest::single_point(
+            Structure::new("empty", Vec::new()),
+            UmaTask::Oc20,
+        )));
+        assert!(validate_request(&request).is_err());
+    }
+
+    #[test]
+    fn validate_uma_rejects_a_non_finite_coordinate() {
+        use crate::domain::Atom;
+        use crate::engines::uma::{UmaRequest, UmaTask};
+        let structure = Structure::new(
+            "bad",
+            vec![Atom {
+                element: "H".to_string(),
+                position: Point3::new(f32::NAN, 0.0, 0.0),
+                charge: 0.0,
+            }],
+        );
+        let request = EngineRequest::new(Engine::Uma(UmaRequest::single_point(
+            structure,
+            UmaTask::Oc20,
+        )));
+        assert!(validate_request(&request).is_err());
+    }
+
+    #[test]
+    fn validate_uma_relaxation_rejects_non_positive_fmax() {
+        use crate::engines::uma::{UmaKind, UmaRequest, UmaTask};
+        let mut request = UmaRequest::single_point(hydrogen_atom_structure(), UmaTask::Oc20);
+        request.kind = UmaKind::Relax;
+        request.fmax = 0.0;
+        assert!(validate_request(&EngineRequest::new(Engine::Uma(request))).is_err());
+    }
+
+    #[test]
+    fn validate_uma_relaxation_rejects_zero_max_steps() {
+        use crate::engines::uma::{UmaKind, UmaRequest, UmaTask};
+        let mut request = UmaRequest::single_point(hydrogen_atom_structure(), UmaTask::Oc20);
+        request.kind = UmaKind::Relax;
+        request.max_steps = 0;
+        assert!(validate_request(&EngineRequest::new(Engine::Uma(request))).is_err());
+    }
+
+    #[test]
+    fn validate_uma_accepts_a_valid_single_point() {
+        use crate::engines::uma::{UmaRequest, UmaTask};
+        let request = EngineRequest::new(Engine::Uma(UmaRequest::single_point(
+            hydrogen_atom_structure(),
+            UmaTask::Oc20,
+        )));
+        assert!(validate_request(&request).is_ok());
+    }
+
+    fn hydrogen_atom_structure() -> Structure {
+        use crate::domain::Atom;
+        Structure::new(
+            "h",
+            vec![Atom {
+                element: "H".to_string(),
+                position: Point3::new(0.0, 0.0, 0.0),
+                charge: 0.0,
+            }],
+        )
     }
 }

@@ -13,5 +13,8 @@ mod output;
 mod run;
 mod types;
 
+#[cfg(test)]
+mod tests;
+
 pub use run::run_uma;
 pub use types::*;

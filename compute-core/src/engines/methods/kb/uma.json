@@ -1,0 +1,30 @@
+[
+  {
+    "name": "uma-task-selection",
+    "engine": "uma",
+    "description": "Pick the UMA task head by material: `uma energy|relax --task oc20` metal slabs+adsorbates, `omat` bulk crystals, `omol` molecules, `odac` MOF/DAC, `omc` molecular crystals.",
+    "triggers": ["uma", "mlip", "machine learning potential", "fairchem", "foundation model", "neural network potential", "task", "oc20", "omat", "omol", "odac", "omc"],
+    "command": ["uma energy --task oc20", "uma relax --task oc20 --fmax 0.05"],
+    "caveats": [
+      "The task head is fixed at model-load time: set --task to match the system (oc20 surfaces+adsorbates, omat bulk crystals, omol molecules, odac MOF/DAC, omc molecular crystals).",
+      "Only the omol head consumes --charge/--spin; they are ignored by the other heads.",
+      "UMA is an ML approximation - verify critical adsorption/reaction energies against DFT."
+    ],
+    "body": "UMA (FairChem Universal Models for Atoms) is a foundation MLIP giving near-DFT energies and forces at seconds-per-structure on a GPU - the fast tier between UFF (cheap/empirical) and QM/DFT (accurate/slow). Use `uma energy` for a single-point energy+forces and `uma relax` for an ASE BFGS geometry relaxation at fixed cell. Adsorption energy is a script-level difference of three single points: E_ads = E(complex) - E(slab) - E(gas). UMA runs as the external `uma-predict` tool and needs the user-supplied (gated) UMA weights.",
+    "in_table": true
+  },
+  {
+    "name": "uma-relaxation",
+    "engine": "uma",
+    "description": "Cheaply pre-relax a structure before DFT: `uma relax --fmax 0.05 --steps 100` runs an ASE BFGS minimization at fixed cell and returns the optimized geometry plus its energy.",
+    "triggers": ["relax", "optimize", "pre-relax", "minimize", "geometry", "prescreen", "screening", "batch"],
+    "command": ["uma relax --task oc20 --fmax 0.05 --steps 100"],
+    "caveats": [
+      "The cell is held fixed (no variable-cell relaxation); only atomic positions move.",
+      "`converged` is reported as max|force| <= fmax; raise --steps if it does not converge.",
+      "Pre-relax large batches with UMA, then refine the few important geometries with DFT."
+    ],
+    "body": "",
+    "in_table": true
+  }
+]

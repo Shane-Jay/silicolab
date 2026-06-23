@@ -41,6 +41,8 @@ pub enum Engine {
     Md,
     /// Docking (`dock` / `score`).
     Docking,
+    /// Machine-learning interatomic potential (`uma energy|relax`).
+    Uma,
 }
 
 impl Engine {
@@ -50,6 +52,7 @@ impl Engine {
             Engine::Qm | Engine::QmPeriodic => &["qm"],
             Engine::Md => &["md"],
             Engine::Docking => &["dock", "score"],
+            Engine::Uma => &["uma"],
         }
     }
 
@@ -60,11 +63,18 @@ impl Engine {
             Engine::QmPeriodic => "Quantum chemistry — periodic / crystal (qm periodic)",
             Engine::Md => "Molecular dynamics — GROMACS (md build|simulate)",
             Engine::Docking => "Docking — Vina (dock / score)",
+            Engine::Uma => "Machine-learning potential — FairChem UMA (uma energy|relax)",
         }
     }
 
     /// Render order for the table.
-    const ALL: [Engine; 4] = [Engine::Qm, Engine::QmPeriodic, Engine::Md, Engine::Docking];
+    const ALL: [Engine; 5] = [
+        Engine::Qm,
+        Engine::QmPeriodic,
+        Engine::Md,
+        Engine::Docking,
+        Engine::Uma,
+    ];
 }
 
 /// One knowledge unit: a situation, the runnable command(s) for it, its
@@ -115,6 +125,7 @@ fn load_embedded() -> Vec<MethodRule> {
         include_str!("kb/qm.json"),
         include_str!("kb/md.json"),
         include_str!("kb/docking.json"),
+        include_str!("kb/uma.json"),
     ];
     let mut all = Vec::new();
     for src in SOURCES {

@@ -90,8 +90,8 @@ pub struct UmaRequest {
     pub fmax: f64,
     /// Relaxation step cap. Used only when `kind == Relax`.
     pub max_steps: u32,
-    /// Absolute path to the model checkpoint (`uma-*.pt`). `None` falls back to
-    /// the checkpoint baked into the engine launch configuration.
+    /// Absolute path to the model checkpoint (`uma-*.pt`). Required: `None`
+    /// causes an immediate run-time error (there is no launch-config fallback).
     pub checkpoint: Option<String>,
 }
 

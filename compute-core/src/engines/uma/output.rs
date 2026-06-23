@@ -42,16 +42,22 @@ pub(crate) fn parse_uma_outcome(path: &Path) -> Result<UmaOutcomeJson> {
         .with_context(|| format!("failed to read uma-predict outcome {}", path.display()))?;
     let parsed: UmaOutcomeJson = serde_json::from_str(&text)
         .with_context(|| format!("failed to parse uma-predict outcome {}", path.display()))?;
-    if parsed.status == "error" {
+    if parsed.status != "ok" {
         let trace = parsed
             .traceback
             .as_deref()
             .map(|t| format!("\n{t}"))
             .unwrap_or_default();
+        if parsed.status == "error" {
+            bail!(
+                "uma-predict reported an error: {}{}",
+                parsed.error.as_deref().unwrap_or("unknown error"),
+                trace
+            );
+        }
         bail!(
-            "uma-predict reported an error: {}{}",
-            parsed.error.as_deref().unwrap_or("unknown error"),
-            trace
+            "uma-predict wrote an unexpected status {:?} (expected \"ok\" or \"error\")",
+            parsed.status
         );
     }
     Ok(parsed)
