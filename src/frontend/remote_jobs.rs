@@ -132,6 +132,7 @@ fn engine_id_token(engine: &crate::wire::Engine) -> &'static str {
         crate::wire::Engine::Qm(_) => EngineId::HARTREE.as_str(),
         crate::wire::Engine::Docking(_) => EngineId::DOCKING.as_str(),
         crate::wire::Engine::Gromacs(_) => EngineId::GROMACS.as_str(),
+        crate::wire::Engine::Uma(_) => EngineId::UMA.as_str(),
     }
 }
 

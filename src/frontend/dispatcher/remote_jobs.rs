@@ -99,6 +99,7 @@ fn remote_engine_name(engine: &crate::wire::Engine) -> &'static str {
         crate::wire::Engine::Qm(_) => "QM",
         crate::wire::Engine::Docking(_) => "docking",
         crate::wire::Engine::Gromacs(_) => "GROMACS",
+        crate::wire::Engine::Uma(_) => "UMA",
     }
 }
 
@@ -346,6 +347,10 @@ fn apply_remote_outcome(
         crate::wire::EngineOutcome::Gromacs(gromacs) => {
             apply_remote_gromacs_outcome(state, row, gromacs)
         }
+        // The UMA task panel and its remote applier land with the GUI work; no
+        // frontend path submits a remote UMA job yet, so this arm is currently
+        // unreachable and exists only to keep the match exhaustive.
+        crate::wire::EngineOutcome::Uma(_) => {}
     }
 }
 
